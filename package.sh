@@ -38,11 +38,13 @@ mkdir -p work/wine/LICENSES/dxmt
 curl -fsSL --retry 3 -o work/wine/LICENSES/dxmt/LICENSE "https://raw.githubusercontent.com/3Shain/dxmt/v${DXMT_VERSION}/LICENSE"
 curl -fsSL --retry 3 -o work/wine/LICENSES/dxmt/COPYING.LIB "https://raw.githubusercontent.com/3Shain/dxmt/v${DXMT_VERSION}/COPYING.LIB"
 
-# cabextract, so that winetricks needs no Homebrew
-( cd builder/sources/cabextract && ./configure --quiet && make -s )
-cp builder/sources/cabextract/cabextract work/wine/bin/
+# cabextract, so that winetricks needs no Homebrew. It is in CodeWeavers' archive, which the builder keeps
+# next to itself but unpacks only wine and dxvk from (run 51962017469 failed on builder/sources/cabextract)
+tar -xzf "builder/crossover-sources-${CROSS_OVER_VERSION}.tar.gz" -C work sources/cabextract
+( cd work/sources/cabextract && ./configure --quiet && make -s )
+cp work/sources/cabextract/cabextract work/wine/bin/
 mkdir -p work/wine/LICENSES/cabextract
-cp builder/sources/cabextract/COPYING work/wine/LICENSES/cabextract/
+cp work/sources/cabextract/COPYING work/wine/LICENSES/cabextract/
 
 cat > work/wine/LICENSES/NOTICE <<NOTICE
 ${NAME}: Wine for Rivermill on macOS, made by https://github.com/markgreycode/rivermill-wine

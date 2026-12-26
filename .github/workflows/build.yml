@@ -40,11 +40,31 @@ jobs:
           git clone --quiet https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder.git builder
           git -C builder checkout --quiet --detach "$BUILDER_SHA"
 
+      # the two-hour build is kept, so a run that fails in Package or Check can be rerun without it
+      - name: Reuse the Wine an earlier run built from the same versions
+        id: wine
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            builder/install
+            builder/crossover-sources-*.tar.gz
+          key: wine-${{ hashFiles('versions.sh') }}
+
       - name: Build Wine from CodeWeavers' sources (about two hours)
+        if: steps.wine.outputs.cache-hit != 'true'
         run: |
           source versions.sh
           cd builder
           CROSS_OVER_VERSION="$CROSS_OVER_VERSION" BUILD_NUMBER="rivermill-$BUILD" ./build_local.sh
+
+      - name: Keep the built Wine for a rerun
+        if: steps.wine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            builder/install
+            builder/crossover-sources-*.tar.gz
+          key: ${{ steps.wine.outputs.cache-primary-key }}
 
       - name: Package
         run: ./package.sh
