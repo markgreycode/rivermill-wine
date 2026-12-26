@@ -71,7 +71,8 @@ if system_profiler SPDisplaysDataType 2>/dev/null | grep -q 'Paravirtualized'; t
 fi
 export DYLD_FALLBACK_LIBRARY_PATH=/usr/lib
 # MoltenVK lists every Vulkan extension at info level, which buries Wine's own errors
-export WINEPREFIX="$t/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=err+all MVK_CONFIG_LOG_LEVEL=1
+# mscoree is not turned off: Wine puts the shared Wine Mono's support package into drive C: during the boot, as for a game
+export WINEPREFIX="$t/prefix" WINEDLLOVERRIDES="mshtml=" WINEDEBUG=err+all MVK_CONFIG_LOG_LEVEL=1
 "$W/bin/wine" --version
 "$W/bin/wine" wineboot --init > "$t/boot.log" 2>&1 || { tail -40 "$t/boot.log"; exit 1; }
 "$W/bin/wineserver" -w
@@ -82,6 +83,26 @@ for exe in 'C:\windows\system32\hostname.exe' 'C:\windows\syswow64\hostname.exe'
   [ -n "$out" ] || { echo "$exe printed nothing"; exit 1; }
   echo "$exe: $out"
 done
+# .NET: Wine Mono's own C# compiler builds a program, which then runs (both are .NET programs)
+mono=$(python3 - "$W" <<'PY'
+import glob, os, sys
+w = sys.argv[1]
+# the version mscoree.dll looks for, kept there as the UTF-16 string "\wine-mono-<version>"
+data = open(f"{w}/lib/wine/x86_64-windows/mscoree.dll", "rb").read().decode("utf-16-le", "ignore")
+mark = "\\wine-mono-"
+want = data.split(mark, 1)[1].split("\0", 1)[0] if mark in data else ""
+have = [os.path.basename(d)[len("wine-mono-"):] for d in glob.glob(f"{w}/share/wine/mono/wine-mono-*")]
+if not want or want not in have:
+    sys.exit(f"Wine asks for Wine Mono {want or '?'}, the archive has {' '.join(have) or 'none'}")
+print(f"{w}/share/wine/mono/wine-mono-{want}")
+PY
+)
+echo "Wine Mono: $mono"
+printf 'class Hello { static void Main() { System.Console.WriteLine("hello from .NET " + System.Environment.Version); } }\n' > "$WINEPREFIX/drive_c/hello.cs"
+( cd "$WINEPREFIX/drive_c" && "$W/bin/wine" "$mono/lib/mono/4.5/csc.exe" /nologo /out:hello.exe hello.cs > "$t/csc.log" 2>&1 ) || { tail -20 "$t/csc.log"; exit 1; }
+out=$("$W/bin/wine" 'C:\hello.exe' 2>/dev/null | tr -d '\r')
+echo "drive C: $(du -sh "$WINEPREFIX" | cut -f1)"
+case "$out" in "hello from .NET "*) echo "$out" ;; *) echo ".NET program printed: $out"; tail -20 "$t/csc.log"; exit 1 ;; esac
 "$W/bin/wineserver" -k || true
 
 echo "== cabextract and DXMT"

@@ -3,6 +3,7 @@
 #   bin lib share       CrossOver's Wine, built by the builder from CodeWeavers' sources
 #   lib/*.dylib         FreeType, GnuTLS, SDL2, MoltenVK and their libraries, unchanged from WineHQ's macOS package
 #   dxmt/               DXMT unchanged from its release; Rivermill puts it in place for the games that use it
+#   share/wine/mono/    Wine Mono unchanged from its release: every drive C: gets .NET without a download
 #   bin/cabextract      built from the copy in CodeWeavers' sources, for winetricks
 #   LICENSES NOTICE     the licences of all of it
 set -euo pipefail
@@ -22,6 +23,22 @@ cp -R "$install/usr/local" work/wine
 mkdir -p work/wine/LICENSES
 [ -d "$install/LICENSES" ] && cp -R "$install/LICENSES/." work/wine/LICENSES/
 [ -f "$install/NOTICE" ] && cp "$install/NOTICE" work/wine/LICENSES/NOTICE-wine
+
+# CodeWeavers' sources build Wine's Windows DLLs with debug info (msi.dll: 2.3 MB of it beside 0.6 MB of code), and
+# Wine copies them into every drive C: (1.4 GB each, 2026-12-27). The code stays as built; only the debug info goes.
+strip_pe="$(brew --prefix llvm@18 2>/dev/null || true)/bin/llvm-strip"
+[ -x "$strip_pe" ] || strip_pe=$(command -v llvm-strip || command -v x86_64-w64-mingw32-strip || true)
+[ -x "$strip_pe" ] || { echo "no llvm-strip for Wine's Windows DLLs"; exit 1; }
+python3 - work/wine/lib/wine/x86_64-windows work/wine/lib/wine/i386-windows <<'PY' | xargs -0 "$strip_pe" --strip-debug
+import os, sys
+for top in sys.argv[1:]:
+    for d, _, files in os.walk(top):
+        for f in files:
+            p = os.path.join(d, f)
+            if not os.path.islink(p) and open(p, "rb").read(2) == b"MZ":
+                sys.stdout.write(p + "\0")
+PY
+du -sh work/wine/lib/wine/x86_64-windows work/wine/lib/wine/i386-windows
 
 # the libraries WineHQ's Wine 11 ships, for CrossOver's Wine 11 (no clobber: Wine's own files stay)
 fetch "$WINEHQ_URL" "$WINEHQ_SHA256" work/winehq.tar.xz
@@ -45,6 +62,12 @@ mkdir -p work/wine/LICENSES/dxmt
 curl -fsSL --retry 3 -o work/wine/LICENSES/dxmt/LICENSE "https://raw.githubusercontent.com/3Shain/dxmt/v${DXMT_VERSION}/LICENSE"
 curl -fsSL --retry 3 -o work/wine/LICENSES/dxmt/COPYING.LIB "https://raw.githubusercontent.com/3Shain/dxmt/v${DXMT_VERSION}/COPYING.LIB"
 
+# Wine Mono, shared: Wine finds it in share/wine/mono and puts only its small support package into each drive C:
+fetch "$WINE_MONO_URL" "$WINE_MONO_SHA256" work/wine-mono.tar.xz
+mkdir -p work/wine/share/wine/mono work/wine/LICENSES/wine-mono
+tar -xJf work/wine-mono.tar.xz -C work/wine/share/wine/mono
+curl -fsSL --retry 3 -o work/wine/LICENSES/wine-mono/COPYING "https://raw.githubusercontent.com/wine-mono/wine-mono/wine-mono-${WINE_MONO_VERSION}/COPYING"
+
 # cabextract, so that winetricks needs no Homebrew. It is in CodeWeavers' archive, which the builder keeps
 # next to itself but unpacks only wine and dxvk from (run 51962017469 failed on builder/sources/cabextract)
 tar -xzf "builder/crossover-sources-${CROSS_OVER_VERSION}.tar.gz" -C work sources/cabextract
@@ -67,6 +90,8 @@ ${NAME}: Wine for Rivermill on macOS, made by https://github.com/markgreycode/ri
 $(find "$libs" -maxdepth 1 -name '*.dylib' -exec basename {} \; | sort | sed 's/^/  /')
 - dxmt/: DXMT ${DXMT_VERSION} by Feifan He for CodeWeavers, ${DXMT_URL}, LGPL 2.1 or later.
 - bin/cabextract: built from the cabextract sources in the CrossOver archive, GPL 3 or later.
+- share/wine/mono/: Wine Mono ${WINE_MONO_VERSION}, unchanged from ${WINE_MONO_URL}; LGPL, MIT X11 and others,
+  see LICENSES/wine-mono/COPYING; sources: https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-${WINE_MONO_VERSION}
 NOTICE
 
 tar -C work -cf - wine | xz -T0 -6 > "out/${NAME}.tar.xz"
