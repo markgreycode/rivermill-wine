@@ -28,6 +28,13 @@ fetch "$WINEHQ_URL" "$WINEHQ_SHA256" work/winehq.tar.xz
 tar -xJf work/winehq.tar.xz -C work "Wine Stable.app/Contents/Resources/wine/lib"
 libs="work/Wine Stable.app/Contents/Resources/wine/lib"
 find "$libs" -maxdepth 1 -name '*.dylib' -exec cp -an {} work/wine/lib/ \;
+# Wine's unix side loads them by name. WineHQ's build finds them in lib/ through an rpath on each .so; the build from
+# CodeWeavers' sources has none (run 51976362641: "Wine cannot find the FreeType font library", no libgnutls)
+for so in work/wine/lib/wine/x86_64-unix/*.so; do
+  case "$(otool -l "$so")" in *'path @loader_path/../../ '*) continue ;; esac
+  install_name_tool -add_rpath @loader_path/../../ "$so" 2>/dev/null
+  codesign -f -s - "$so"
+done
 
 # DXMT
 fetch "$DXMT_URL" "$DXMT_SHA256" work/dxmt.tar.gz
