@@ -1,0 +1,54 @@
+# Temporary: which library makes wineboot crash on the Intel runner (the same archive passes on an M1 Mac)
+name: Diagnose
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run whose engine artifact to test
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  diag:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Download the archive
+        uses: actions/download-artifact@v8
+        with:
+          name: engine
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: out
+
+      - name: Boot with each library hidden in turn
+        run: |
+          set -u
+          sysctl -n machdep.cpu.brand_string
+          sysctl -n machdep.cpu.features machdep.cpu.leaf7_features | tr '\n' ' '; echo
+          system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal|Vendor' || true
+          t=$(mktemp -d)
+          tar -xJf out/*.tar.xz -C "$t"
+          W="$t/wine"
+          export DYLD_FALLBACK_LIBRARY_PATH=/usr/lib WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=err+all,+seh MVK_CONFIG_LOG_LEVEL=1
+          for hide in none MoltenVK freetype gnutls SDL2 all; do
+            mkdir -p "$t/hidden"
+            case $hide in
+              none) ;;
+              all) mv "$W"/lib/libMoltenVK*.dylib "$W"/lib/libfreetype*.dylib "$W"/lib/libgnutls*.dylib "$W"/lib/libSDL2*.dylib "$t/hidden/" ;;
+              *) mv "$W"/lib/lib"$hide"*.dylib "$t/hidden/" ;;
+            esac
+            export WINEPREFIX="$t/p-$hide"
+            start=$(date +%s)
+            perl -e 'alarm 240; exec @ARGV' "$W/bin/wine" wineboot --init > "$t/$hide.log" 2>&1
+            rc=$?
+            "$W/bin/wineserver" -k 2>/dev/null || true
+            sleep 2
+            echo "=== hidden: $hide  exit $rc after $(( $(date +%s) - start )) s  drive C: $([ -d "$WINEPREFIX/drive_c/windows/syswow64" ] && echo yes || echo no)"
+            grep -E 'code=|err:|wine:' "$t/$hide.log" | grep -vE 'fixme|FreeType|TrueType' | sort | uniq -c | sort -rn | head -12
+            mv "$t"/hidden/* "$W/lib/" 2>/dev/null || true
+          done
