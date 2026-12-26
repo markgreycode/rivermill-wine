@@ -27,7 +27,7 @@ jobs:
 
       - name: Boot with each library hidden in turn
         run: |
-          set -u
+          set +e -u
           sysctl -n machdep.cpu.brand_string
           sysctl -n machdep.cpu.features machdep.cpu.leaf7_features | tr '\n' ' '; echo
           system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal|Vendor' || true
@@ -44,11 +44,11 @@ jobs:
             esac
             export WINEPREFIX="$t/p-$hide"
             start=$(date +%s)
-            perl -e 'alarm 240; exec @ARGV' "$W/bin/wine" wineboot --init > "$t/$hide.log" 2>&1
+            perl -e 'alarm 150; exec @ARGV' "$W/bin/wine" wineboot --init > "$t/$hide.log" 2>&1
             rc=$?
             "$W/bin/wineserver" -k 2>/dev/null || true
             sleep 2
             echo "=== hidden: $hide  exit $rc after $(( $(date +%s) - start )) s  drive C: $([ -d "$WINEPREFIX/drive_c/windows/syswow64" ] && echo yes || echo no)"
-            grep -E 'code=|err:|wine:' "$t/$hide.log" | grep -vE 'fixme|FreeType|TrueType' | sort | uniq -c | sort -rn | head -12
+            grep -E 'code=|err:|wine:|backtrace|Unhandled' "$t/$hide.log" | grep -vE 'fixme|FreeType|TrueType' | cut -c1-200 | sort | uniq -c | sort -rn | head -12
             mv "$t"/hidden/* "$W/lib/" 2>/dev/null || true
           done
