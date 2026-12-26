@@ -1,0 +1,100 @@
+name: Build
+
+# Builds the engine archive (versions.sh) and, when asked, publishes it as a release.
+# Rivermill pins a release by its SHA-256, so a published release is never replaced: raise BUILD instead.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release once every check passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and check
+    # the builder needs an Intel Homebrew
+    runs-on: macos-15-intel
+    timeout-minutes: 330
+    env:
+      # Homebrew has no Intel bottles anymore: keep the preinstalled packages
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_UPGRADE: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Get the builder at its pinned commit
+        run: |
+          source versions.sh
+          git clone --quiet https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder.git builder
+          git -C builder checkout --quiet --detach "$BUILDER_SHA"
+
+      - name: Build Wine from CodeWeavers' sources (about two hours)
+        run: |
+          source versions.sh
+          cd builder
+          CROSS_OVER_VERSION="$CROSS_OVER_VERSION" BUILD_NUMBER="rivermill-$BUILD" ./build_local.sh
+
+      - name: Package
+        run: ./package.sh
+
+      - name: Check
+        run: ./smoke.sh out/*.tar.xz
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the archive
+        uses: actions/download-artifact@v8
+        with:
+          name: engine
+          path: out
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source versions.sh
+          (cd out && shasum -a 256 -c "$NAME.tar.xz.sha256")
+          if gh release view "$NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$NAME is already published: raise BUILD in versions.sh"; exit 1
+          fi
+          {
+            echo "Wine from CodeWeavers' CrossOver $CROSS_OVER_VERSION sources with DXMT $DXMT_VERSION, for Rivermill on macOS."
+            echo
+            echo "SHA-256: \`$(cut -d' ' -f1 "out/$NAME.tar.xz.sha256")\`"
+            echo
+            echo "Built by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID from commit $GITHUB_SHA."
+            echo "Licences and sources: wine/LICENSES/NOTICE in the archive. This is not CrossOver; CodeWeavers does not make or support it."
+          } > notes.md
+          gh release create "$NAME" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NAME" --notes-file notes.md
