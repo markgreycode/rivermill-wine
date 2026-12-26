@@ -62,6 +62,13 @@ if essential:
 PY
 
 echo "== Wine without Homebrew"
+# GitHub's Intel runners have a paravirtualized GPU (Metal 2) on which MoltenVK aborts while Wine lists the GPUs:
+# WineHQ's own 11.0 build hangs there the same way (diagnosed 2026-12-27, runs 51998161389 and after). There Wine is
+# checked without Vulkan; on a real Mac with it. MoltenVK itself is still required above.
+if system_profiler SPDisplaysDataType 2>/dev/null | grep -q 'Paravirtualized'; then
+  echo "paravirtualized GPU: booting without MoltenVK"
+  mv "$W/lib/libMoltenVK.dylib" "$t/"
+fi
 export DYLD_FALLBACK_LIBRARY_PATH=/usr/lib
 # MoltenVK lists every Vulkan extension at info level, which buries Wine's own errors
 export WINEPREFIX="$t/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=err+all MVK_CONFIG_LOG_LEVEL=1
