@@ -67,12 +67,15 @@ jobs:
           key: ${{ steps.wine.outputs.cache-primary-key }}
 
       - name: Package
+        id: package
         run: ./package.sh
 
       - name: Check
         run: ./smoke.sh out/*.tar.xz
 
+      # also when Check fails, so the archive can be tried on a real Mac (Publish still needs every check)
       - name: Upload
+        if: always() && steps.package.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: engine

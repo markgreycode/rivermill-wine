@@ -63,7 +63,8 @@ PY
 
 echo "== Wine without Homebrew"
 export DYLD_FALLBACK_LIBRARY_PATH=/usr/lib
-export WINEPREFIX="$t/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=err+all
+# MoltenVK lists every Vulkan extension at info level, which buries Wine's own errors
+export WINEPREFIX="$t/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=err+all MVK_CONFIG_LOG_LEVEL=1
 "$W/bin/wine" --version
 "$W/bin/wine" wineboot --init > "$t/boot.log" 2>&1 || { tail -40 "$t/boot.log"; exit 1; }
 "$W/bin/wineserver" -w
