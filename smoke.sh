@@ -1,7 +1,8 @@
 #!/bin/bash
 # Checks an engine archive before it is published: nothing links into Homebrew or MacPorts, every library Wine
 # loads by name is in the archive or in macOS, Wine makes a drive C: and runs 64- and 32-bit programs without
-# Homebrew's libraries, cabextract runs, and winemac exports the table DXMT needs.
+# Homebrew's libraries, a .NET program builds and runs on the Wine Mono inside, cabextract runs, and winemac exports
+# the table DXMT needs.
 set -euo pipefail
 archive=$1
 t=$(mktemp -d)
